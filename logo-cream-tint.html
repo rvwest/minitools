@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Logo cream tint</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: #FEFBF2;
+      min-height: 100vh;
+      display: flex;
+      align-items: flex-start;
+      justify-content: center;
+      padding: 2rem 1rem;
+    }
+    .container { width: 100%; max-width: 640px; }
+    h1 {
+      font-size: 17px;
+      font-weight: 500;
+      color: #1a1a18;
+      margin-bottom: 1.25rem;
+    }
+    .drop-zone {
+      border: 1.5px dashed #ccc;
+      border-radius: 12px;
+      padding: 2.5rem 1.5rem;
+      text-align: center;
+      cursor: pointer;
+      transition: background 0.15s;
+      background: #f5f2ea;
+    }
+    .drop-zone.over { background: #eae7df; }
+    .drop-zone input { display: none; }
+    .drop-zone p { color: #444; font-size: 14px; margin-top: 4px; }
+    .drop-zone strong { font-size: 15px; font-weight: 500; color: #1a1a18; }
+    .preview-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+      margin-top: 1rem;
+    }
+    .preview-card {
+      border: 0.5px solid #ccc;
+      border-radius: 8px;
+      overflow: hidden;
+    }
+    .preview-card-label {
+      font-size: 12px;
+      color: #666;
+      padding: 6px 10px;
+      border-bottom: 0.5px solid #ccc;
+      background: #f5f2ea;
+    }
+    .preview-card-bg {
+      padding: 1rem;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 100px;
+    }
+    .preview-card-bg img, .preview-card-bg canvas {
+      max-width: 100%;
+      max-height: 140px;
+      object-fit: contain;
+      display: block;
+    }
+    .dim-label {
+      font-size: 11px;
+      color: #888;
+      text-align: center;
+      padding: 4px 0 6px;
+    }
+    button.dl {
+      margin-top: 1rem;
+      width: 100%;
+      padding: 10px;
+      font-size: 14px;
+      font-weight: 500;
+      cursor: pointer;
+      border-radius: 8px;
+      border: 0.5px solid #bbb;
+      background: #fff;
+      color: #1a1a18;
+    }
+    button.dl:hover { background: #f0ede5; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Logo cream tint</h1>
+
+    <div class="drop-zone" id="dropZone">
+      <input type="file" id="fileInput" accept="image/*">
+      <strong>Drop logo here or click to upload</strong>
+      <p>PNG, SVG, JPG — transparent backgrounds work best</p>
+    </div>
+
+    <div id="output" style="display:none;">
+      <div class="preview-row">
+        <div class="preview-card">
+          <div class="preview-card-label">Original</div>
+          <div class="preview-card-bg" style="background: #fff;">
+            <img id="originalImg" alt="Original logo">
+          </div>
+          <p class="dim-label" id="origDims"></p>
+        </div>
+        <div class="preview-card">
+          <div class="preview-card-label">Trimmed + cream overlay</div>
+          <div class="preview-card-bg" style="background: #FEFBF2;">
+            <canvas id="resultCanvas"></canvas>
+          </div>
+          <p class="dim-label" id="trimDims"></p>
+        </div>
+      </div>
+      <button class="dl" id="downloadBtn">Download logo</button>
+    </div>
+  </div>
+
+  <script>
+    const dropZone = document.getElementById('dropZone');
+    const fileInput = document.getElementById('fileInput');
+    const output = document.getElementById('output');
+    const originalImg = document.getElementById('originalImg');
+    const resultCanvas = document.getElementById('resultCanvas');
+    const downloadBtn = document.getElementById('downloadBtn');
+    const origDims = document.getElementById('origDims');
+    const trimDims = document.getElementById('trimDims');
+
+    const CREAM = '#FEFBF2';
+    const WHITE_THRESHOLD = 240;
+
+    function isEdgePixel(data, i) {
+      const r = data[i], g = data[i+1], b = data[i+2], a = data[i+3];
+      if (a < 10) return true;
+      if (r >= WHITE_THRESHOLD && g >= WHITE_THRESHOLD && b >= WHITE_THRESHOLD) return true;
+      return false;
+    }
+
+    function trimBounds(ctx, w, h) {
+      const { data } = ctx.getImageData(0, 0, w, h);
+      let top = h, bottom = 0, left = w, right = 0;
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          const i = (y * w + x) * 4;
+          if (!isEdgePixel(data, i)) {
+            if (y < top) top = y;
+            if (y > bottom) bottom = y;
+            if (x < left) left = x;
+            if (x > right) right = x;
+          }
+        }
+      }
+      if (top > bottom || left > right) return null;
+      return { top, bottom, left, right };
+    }
+
+    dropZone.addEventListener('click', () => fileInput.click());
+    dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('over'); });
+    dropZone.addEventListener('dragleave', () => dropZone.classList.remove('over'));
+    dropZone.addEventListener('drop', e => {
+      e.preventDefault();
+      dropZone.classList.remove('over');
+      const file = e.dataTransfer.files[0];
+      if (file) processFile(file);
+    });
+    fileInput.addEventListener('change', () => {
+      if (fileInput.files[0]) processFile(fileInput.files[0]);
+    });
+
+    function processFile(file) {
+      const reader = new FileReader();
+      reader.onload = e => {
+        const img = new Image();
+        img.onload = () => {
+          const w = img.width, h = img.height;
+          originalImg.src = e.target.result;
+          origDims.textContent = w + ' × ' + h + 'px';
+
+          const scratch = document.createElement('canvas');
+          scratch.width = w; scratch.height = h;
+          const sctx = scratch.getContext('2d');
+          sctx.drawImage(img, 0, 0);
+
+          const bounds = trimBounds(sctx, w, h);
+          const tx = bounds ? bounds.left : 0;
+          const ty = bounds ? bounds.top : 0;
+          const tw = bounds ? bounds.right - bounds.left + 1 : w;
+          const th = bounds ? bounds.bottom - bounds.top + 1 : h;
+
+          resultCanvas.width = tw;
+          resultCanvas.height = th;
+          const ctx = resultCanvas.getContext('2d');
+
+          ctx.drawImage(scratch, tx, ty, tw, th, 0, 0, tw, th);
+
+          ctx.globalCompositeOperation = 'darken';
+          ctx.fillStyle = CREAM;
+          ctx.fillRect(0, 0, tw, th);
+          ctx.globalCompositeOperation = 'source-over';
+
+          trimDims.textContent = tw + ' × ' + th + 'px';
+          output.style.display = 'block';
+        };
+        img.src = e.target.result;
+      };
+      reader.readAsDataURL(file);
+    }
+
+    downloadBtn.addEventListener('click', () => {
+      const link = document.createElement('a');
+      link.download = 'logo-tinted.png';
+      link.href = resultCanvas.toDataURL('image/png');
+      link.click();
+    });
+  </script>
+</body>
+</html>
